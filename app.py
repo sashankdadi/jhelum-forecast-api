@@ -33,9 +33,12 @@ SEQ_LEN       = 30
 FORECAST_DAYS = 7
 WARMUP_DAYS   = 80
 
-MODEL_PATH    = os.getenv("MODEL_PATH",   "PI_AtGRU_Best_Model.pth")
-SCALER_X_PATH = os.getenv("SCALER_X",    "final_scaler_x.pkl")
-SCALER_Y_PATH = os.getenv("SCALER_Y",    "final_scaler_y.pkl")
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+MODEL_PATH = os.path.join(BASE_DIR, "PI_AtGRU_Best_Model.pth")
+SCALER_X_PATH = os.path.join(BASE_DIR, "final_scaler_x.pkl")
+SCALER_Y_PATH = os.path.join(BASE_DIR, "final_scaler_y.pkl")
 GEMINI_KEY    = os.getenv("GEMINI_API_KEY", "")
 
 FEATURES = [
@@ -377,21 +380,80 @@ Task: Write a concise, actionable 3-paragraph advisory for Jhelum Basin farmers.
 # =====================================================================
 # 10. MODEL & SCALER — LOADED AT STARTUP
 # =====================================================================
+# =====================================================================
+# 10. MODEL & SCALER — LOADED AT STARTUP (FIXED)
+# =====================================================================
 _model, _sx, _sy = None, None, None
+
+MODEL_URL = os.getenv("MODEL_URL")
+SCALER_X_URL = os.getenv("SCALER_X_URL")
+SCALER_Y_URL = os.getenv("SCALER_Y_URL")
+
+def download_file(url, path):
+    print(f"🔗 Downloading from: {url}")
+    try:
+        r = requests.get(url, timeout=60)
+        print(f"Status: {r.status_code}")
+
+        if r.status_code != 200:
+            print(f"❌ Failed to download {path}")
+            return False
+
+        with open(path, "wb") as f:
+            f.write(r.content)
+
+        print(f"✅ Saved: {path}")
+        return True
+
+    except Exception as e:
+        print(f"❌ Error downloading {path}: {e}")
+        return False
+
 
 @app.on_event("startup")
 def load_assets():
     global _model, _sx, _sy
+
+    print("🚀 Starting model setup...")
+
+    # Download files if missing
+    if not os.path.exists(MODEL_PATH):
+        download_file(MODEL_URL, MODEL_PATH)
+
+    if not os.path.exists(SCALER_X_PATH):
+        download_file(SCALER_X_URL, SCALER_X_PATH)
+
+    if not os.path.exists(SCALER_Y_PATH):
+        download_file(SCALER_Y_URL, SCALER_Y_PATH)
+
+    # Check files
+    print("📂 Checking files...")
+    print("Model exists:", os.path.exists(MODEL_PATH))
+    print("Scaler X exists:", os.path.exists(SCALER_X_PATH))
+    print("Scaler Y exists:", os.path.exists(SCALER_Y_PATH))
+
     try:
+        if not os.path.exists(MODEL_PATH):
+            raise FileNotFoundError("Model file missing")
+
+        if not os.path.exists(SCALER_X_PATH):
+            raise FileNotFoundError("Scaler X missing")
+
+        if not os.path.exists(SCALER_Y_PATH):
+            raise FileNotFoundError("Scaler Y missing")
+
         _sx = joblib.load(SCALER_X_PATH)
         _sy = joblib.load(SCALER_Y_PATH)
+
         _model = PublicationPINN(len(FEATURES))
         _model.load_state_dict(torch.load(MODEL_PATH, map_location="cpu"))
         _model.eval()
-        print("✅ PI-AtGRU model + scalers loaded successfully.")
-    except FileNotFoundError as e:
-        print(f"⚠️  Model file not found: {e}. /predict endpoint will return 503.")
 
+        print("✅ MODEL LOADED SUCCESSFULLY")
+
+    except Exception as e:
+        print(f"❌ MODEL LOAD FAILED: {e}")
+        _model = None
 # =====================================================================
 # 11. API ENDPOINTS
 # =====================================================================
